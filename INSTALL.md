@@ -1,116 +1,88 @@
 # Install Matrix Swarm (matrixone)
 
-This repository publishes install material and release binaries. Application source is not included here.
+```bash
+curl -fsSL https://keepdevops.github.io/matrixone/install.sh | bash
+```
 
-Supported platforms match the product CLI and `package.json` `os` / `cpu` fields:
+One command leaves a working install: runtime libs (if needed), `llama-server`, one small default GGUF, platform release binaries, config, launcher, and a health check.
+
+Application source is not included in this repository. Releases: https://github.com/keepdevops/matrixone/releases
+
+## Supported platforms
 
 | OS | Arch | Release asset |
 |----|------|---------------|
-| macOS | `arm64` (Apple Silicon) | `matrix-darwin-arm64.tar.gz` |
-| Linux | `x64` (`x86_64`) | `matrix-linux-x64.tar.gz` |
-| Linux | `arm64` / `aarch64` | `matrix-linux-arm64.tar.gz` |
+| Linux | `x64` (`x86_64`) | `matrix-linux-x64.tar.gz` (published) |
+| macOS | `arm64` (Apple Silicon) | `matrix-darwin-arm64.tar.gz` (not available yet) |
+| Linux | `arm64` / `aarch64` | `matrix-linux-arm64.tar.gz` (not available yet) |
 
-Releases: https://github.com/keepdevops/matrixone/releases
+The installer detects OS/CPU and prints a clear "not available yet" message for platforms without a published asset.
 
----
-
-## Path 1, one-line installer (recommended)
+## One-line installer
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/keepdevops/matrixone/main/install.sh | bash
+curl -fsSL https://keepdevops.github.io/matrixone/install.sh | bash
+# skip the sudo prompt:
+curl -fsSL https://keepdevops.github.io/matrixone/install.sh | bash -s -- --yes
+# skip the default GGUF:
+curl -fsSL https://keepdevops.github.io/matrixone/install.sh | bash -s -- --yes --no-models
 ```
 
 What it does:
 
-1. Detects `darwin-arm64`, `linux-x64`, or `linux-arm64`
-2. Downloads the newest GitHub Release asset `matrix-<platform>.tar.gz` from `keepdevops/matrixone`
-3. Verifies SHA-256 when `matrix-<platform>.tar.gz.sha256` is present
-4. Extracts under `~/.matrix/release` (override with `MATRIXONE_INSTALL_DIR`)
-5. Optionally installs the npm CLI when `npm` is on `PATH` (`MATRIXONE_SKIP_NPM=1` to skip)
+1. Detects `linux-x64`, `darwin-arm64`, or `linux-arm64`
+2. Reuses Node, `llama-server`, and package-manager libs already on PATH
+3. Installs missing pieces (asks once before sudo, or use `--yes`)
+4. On Linux: installs `libpq5`, `libprometheus-cpp-core1.0`, and `libgomp1` via apt, or dnf equivalents
+5. On macOS: uses Homebrew only when `brew --prefix` is writable; otherwise skips brew with a one-line note and uses download fallbacks
+6. Installs `llama-server` from ggml-org prebuilts (or reuses PATH / Homebrew)
+7. Downloads one small default GGUF unless `--no-models`
+8. Downloads `matrix-<platform>.tar.gz`, writes starter config (no manual exports), adds the `matrixone` launcher, and health-checks the coordinator
 
-Useful flags / env:
+Useful flags:
+
+| Flag | Meaning |
+|------|---------|
+| `--yes` / `-y` | Do not prompt before sudo / package installs |
+| `--dir DIR` | Install root (default `~/.local/share/matrixone`) |
+| `--tag TAG` | Pin a release tag |
+| `--no-models` | Skip the default GGUF download |
+| `--uninstall` | Remove the install, launcher, and installer-owned config |
+| `--version` | Print installer / installed versions |
+
+## After install
 
 ```bash
-./install.sh                     # latest release
-./install.sh --tag v2.1.0        # pin a tag
-./install.sh --dir ~/apps/matrix # custom extract parent
-MATRIXONE_SKIP_NPM=1 ./install.sh
+matrixone          # start coordinator + proxy (and UI when staged)
+matrixone stop     # stop
 ```
 
----
+Open http://localhost:3000 when the npm UI package was staged. Models live under `~/.local/share/matrixone/models`. Env defaults are written to `~/.local/share/matrixone/env.sh` (`MATRIX_MODEL_DIR`, `MATRIX_LLAMA_SERVER`).
 
-## Path 2, npm CLI
+Uninstall:
+
+```bash
+curl -fsSL https://keepdevops.github.io/matrixone/install.sh | bash -s -- --uninstall
+```
+
+## Manual / npm path
 
 ```bash
 npm install -g @keepdevops/matrix
 ```
 
-The published package stages the React UI and configs. Platform binaries are expected as release assets named `matrix-<platform>-<arch>.tar.gz` at tag `v<version>` (see `scripts/postinstall.mjs` in the application source). Prefer Path 1 when you want binaries from this public repo's Releases first.
-
-After install:
-
-```bash
-matrix --help
-# typical: matrix init --preset 16gb
-# then:    matrix
-```
-
-Open http://localhost:3000, configure agents, launch the swarm.
-
----
-
-## Path 3, manual release download
-
-1. Open https://github.com/keepdevops/matrixone/releases
-2. Download `matrix-<platform>.tar.gz` for your machine
-3. Extract:
-
-```bash
-tar -xzf matrix-linux-x64.tar.gz
-# yields matrix-linux-x64/bin/{proxy,coordinator} and config presets
-```
-
-The tarball layout matches the upstream release workflow: `bin/proxy`, `bin/coordinator`, and `config/*.json` presets (`default`, `16gb`, `32gb`, `8agents`).
-
----
+Prefer the one-line installer when you want binaries, `llama-server`, a starter model, and config from this public repo's Releases in one step.
 
 ## System requirements
 
-| Tool | Version / notes |
-|------|-----------------|
+| Tool | Notes |
+|------|-------|
 | Node.js | ≥ 18 (npm ≥ 9) |
-| Models | Local GGUF and/or MLX weights |
-| llama.cpp | `llama-server` on `PATH` for LLAMA agents |
-| MLX | Apple Silicon only; `pip install mlx-lm` when using MLX agents |
-| Docker | Optional; vLLM Model Runner and/or pgvector RAG |
-
-### macOS (Apple Silicon)
-
-- macOS on `arm64`
-- Xcode Command Line Tools only needed if you rebuild from private source
-- Homebrew OpenSSL notes are not required for the prebuilt release tarball
-
-### Linux (x64 / arm64)
-
-- Prebuilt `proxy` and `coordinator` binaries from Releases
-- Runtime libraries for the Linux coordinator build (Debian/Ubuntu example):
-
-```bash
-sudo apt-get install -y libpq5 libprometheus-cpp-core1.0
-```
-
-- For vLLM backends: NVIDIA GPU + CUDA 12+ and Docker Model Runner (as documented in the product site)
-- CPU-only llama.cpp works without a GPU, slower
-
----
-
-## After install
-
-1. Place models under a directory and set `MATRIX_MODEL_DIR` if needed
-2. Start the stack with `matrix` (npm CLI) or run the extracted `bin/proxy` and `bin/coordinator` with a swarm config from `config/`
-3. Open http://localhost:3000 → Configure → Launch Swarm
-
-No license activation step is required for AGPL use. Commercial licensing: see [COPYRIGHT](COPYRIGHT).
+| Models | Local GGUF (installer can fetch one small default) |
+| llama.cpp | `llama-server` (installer fetches ggml-org prebuilts) |
+| Linux libs | `libpq5`, `libprometheus-cpp-core1.0`, `libgomp1` (apt) or dnf equivalents |
+| MLX | Apple Silicon only; optional |
+| Docker | Optional; vLLM / pgvector RAG |
 
 ## Product site
 
